@@ -1,0 +1,376 @@
+{% extends "base.html" %}
+
+{% block title %}StadiumFlow — Ops Dashboard{% endblock %}
+
+{% block head %}
+<style>
+  .kpi-grid {
+    display: grid; gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    margin-bottom: 1.5rem;
+  }
+  .kpi-card .card-value.red   { color: var(--red); }
+  .kpi-card .card-value.amber { color: var(--amber); }
+  .kpi-card .card-value.blue  { color: var(--primary); }
+
+  .dash-grid {
+    display: grid; gap: 1.25rem;
+    grid-template-columns: 1fr;
+  }
+  @media (min-width: 768px) {
+    .dash-grid { grid-template-columns: 1fr 1fr; }
+    .dash-grid .span-full { grid-column: 1 / -1; }
+  }
+
+  .edit-btn { cursor: pointer; }
+
+  /* Modal overlay */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; z-index: 1000;
+    background: rgba(0,0,0,.6);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.5rem;
+    width: 92%; max-width: 400px;
+    box-shadow: 0 8px 40px rgba(0,0,0,.5);
+    animation: modalIn .25s ease;
+  }
+  @keyframes modalIn { from { opacity:0; transform: scale(.92); } to { opacity:1; transform: scale(1); } }
+  .modal-title {
+    font-size: 1.1rem; font-weight: 700; margin-bottom: 1rem;
+  }
+  .modal-actions {
+    display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>📊 Operations Dashboard</h1>
+  <p>Live venue overview for the operations team</p>
+</div>
+
+<!-- KPIs -->
+<div class="kpi-grid">
+  <div class="card kpi-card">
+    <div class="card-title">🔴 Red Zones</div>
+    <div class="card-value red" id="kpiRed">—</div>
+  </div>
+  <div class="card kpi-card">
+    <div class="card-title">⚠️ Active Incidents</div>
+    <div class="card-value amber" id="kpiIncidents">—</div>
+  </div>
+  <div class="card kpi-card">
+    <div class="card-title">📋 Pending Tasks</div>
+    <div class="card-value blue" id="kpiTasks">—</div>
+  </div>
+</div>
+
+<div class="dash-grid">
+  <!-- Zone Table -->
+  <div class="card span-full">
+    <div class="section-title">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+      All Zones
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Zone</th><th>Count</th><th>Capacity</th><th>Wait</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody id="dashZoneBody">
+          <tr><td colspan="6" class="text-dim text-sm" style="text-align:center">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Incidents Feed -->
+  <div class="card">
+    <div class="section-title">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      Active Incidents
+    </div>
+    <div id="incidentsFeed">
+      <p class="text-dim text-sm">Loading…</p>
+    </div>
+
+    <!-- Report Incident Form -->
+    <div class="mt-2">
+      <div class="section-title" style="font-size:.92rem;">Report New Incident</div>
+      <form id="incidentForm">
+        <div class="form-group">
+          <label class="form-label">Zone</label>
+          <select class="form-select" id="incZone" required></select>
+        </div>
+        <div class="grid-2 grid" style="gap:.65rem;">
+          <div class="form-group">
+            <label class="form-label">Type</label>
+            <select class="form-select" id="incType" required>
+              <option value="overcrowding">Overcrowding</option>
+              <option value="medical">Medical</option>
+              <option value="security">Security</option>
+              <option value="equipment">Equipment</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Severity</label>
+            <select class="form-select" id="incSeverity" required>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Description</label>
+          <textarea class="form-textarea" id="incDesc" required placeholder="Describe the incident…"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Reported By</label>
+          <input class="form-input" id="incReporter" placeholder="Your name" required />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%">Submit Incident</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Tasks Feed -->
+  <div class="card">
+    <div class="section-title">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+      Pending Tasks
+    </div>
+    <div id="tasksFeed">
+      <p class="text-dim text-sm">Loading…</p>
+    </div>
+
+    <!-- Assign Task Form -->
+    <div class="mt-2">
+      <div class="section-title" style="font-size:.92rem;">Assign New Task</div>
+      <form id="taskForm">
+        <div class="form-group">
+          <label class="form-label">Staff Name</label>
+          <input class="form-input" id="taskStaff" placeholder="e.g. Raj K." required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Zone</label>
+          <select class="form-select" id="taskZone" required></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Task Description</label>
+          <textarea class="form-textarea" id="taskDesc" required placeholder="Describe the task…"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%">Assign Task</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Zone Modal -->
+<div class="modal-overlay" id="editModal">
+  <div class="modal-box">
+    <div class="modal-title">Edit Zone — <span id="editZoneName"></span></div>
+    <form id="editForm">
+      <input type="hidden" id="editZoneId" />
+      <div class="form-group">
+        <label class="form-label">Current Count</label>
+        <input class="form-input" type="number" min="0" id="editCount" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Wait (minutes)</label>
+        <input class="form-input" type="number" min="0" id="editWait" required />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" onclick="closeEditModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  let allZones = [];
+
+  /* ================================================================ */
+  /* MODAL                                                            */
+  /* ================================================================ */
+  window.openEditModal = function (id, name, count, wait) {
+    document.getElementById('editZoneId').value   = id;
+    document.getElementById('editZoneName').textContent = name;
+    document.getElementById('editCount').value     = count;
+    document.getElementById('editWait').value      = wait;
+    document.getElementById('editModal').classList.add('open');
+  };
+  window.closeEditModal = function () {
+    document.getElementById('editModal').classList.remove('open');
+  };
+  // Close on backdrop click
+  document.getElementById('editModal').addEventListener('click', function (e) {
+    if (e.target === this) closeEditModal();
+  });
+
+  document.getElementById('editForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const id = document.getElementById('editZoneId').value;
+    await apiFetch(`/api/zones/${id}/update`, {
+      method: 'POST',
+      body: JSON.stringify({
+        current_count: parseInt(document.getElementById('editCount').value),
+        wait_min: parseInt(document.getElementById('editWait').value),
+      }),
+    });
+    showToast('Zone updated');
+    closeEditModal();
+    refresh();
+  });
+
+  /* ================================================================ */
+  /* DATA                                                             */
+  /* ================================================================ */
+  async function refresh() {
+    try {
+      const [zones, incidents, tasks] = await Promise.all([
+        apiFetch('/api/zones'),
+        apiFetch('/api/incidents'),
+        apiFetch('/api/tasks'),
+      ]);
+      allZones = zones;
+
+      // KPIs
+      document.getElementById('kpiRed').textContent       = zones.filter(z => z.status === 'red').length;
+      document.getElementById('kpiIncidents').textContent  = incidents.length;
+      document.getElementById('kpiTasks').textContent      = tasks.length;
+
+      // Zone table
+      document.getElementById('dashZoneBody').innerHTML = zones.map(z => `
+        <tr>
+          <td class="fw-600">${z.name}</td>
+          <td>${z.current_count}</td>
+          <td>${z.capacity}</td>
+          <td>${z.wait_min} min</td>
+          <td><span class="badge badge-${z.status}">${z.status}</span></td>
+          <td><button class="btn btn-sm btn-outline edit-btn" onclick="openEditModal(${z.id},'${z.name}',${z.current_count},${z.wait_min})">✏️ Edit</button></td>
+        </tr>
+      `).join('');
+
+      // Incidents feed
+      const incFeed = document.getElementById('incidentsFeed');
+      if (incidents.length === 0) {
+        incFeed.innerHTML = '<p class="text-dim text-sm">No active incidents 🎉</p>';
+      } else {
+        incFeed.innerHTML = incidents.map(i => `
+          <div class="feed-item flex-between">
+            <div>
+              <div class="fw-600">${i.description}</div>
+              <div class="feed-meta">
+                <span>📍 ${i.zone_name}</span>
+                <span class="badge badge-${i.severity}">${i.severity}</span>
+                <span>👤 ${i.reported_by}</span>
+              </div>
+            </div>
+            <button class="btn btn-sm btn-success" onclick="resolveIncident(${i.id})">✅ Resolve</button>
+          </div>
+        `).join('');
+      }
+
+      // Tasks feed
+      const tFeed = document.getElementById('tasksFeed');
+      if (tasks.length === 0) {
+        tFeed.innerHTML = '<p class="text-dim text-sm">No pending tasks 🎉</p>';
+      } else {
+        tFeed.innerHTML = tasks.map(t => `
+          <div class="feed-item flex-between">
+            <div>
+              <div class="fw-600">${t.task}</div>
+              <div class="feed-meta">
+                <span>📍 ${t.zone_name}</span>
+                <span>👤 ${t.staff_name}</span>
+              </div>
+            </div>
+            <button class="btn btn-sm btn-danger" onclick="completeTask(${t.id})">✔️ Done</button>
+          </div>
+        `).join('');
+      }
+
+      // Populate zone selects (only first time or if options changed)
+      populateZoneSelects(zones);
+    } catch (e) { /* toast shown */ }
+  }
+
+  function populateZoneSelects(zones) {
+    ['incZone', 'taskZone'].forEach(id => {
+      const sel = document.getElementById(id);
+      const current = sel.value;
+      if (sel.options.length - 1 === zones.length) return; // already populated
+      sel.innerHTML = zones.map(z => `<option value="${z.id}">${z.name}</option>`).join('');
+      if (current) sel.value = current;
+    });
+  }
+
+  /* ================================================================ */
+  /* ACTIONS                                                          */
+  /* ================================================================ */
+  window.resolveIncident = async function (id) {
+    await apiFetch(`/api/incidents/${id}/resolve`, { method: 'POST' });
+    showToast('Incident resolved');
+    refresh();
+  };
+
+  window.completeTask = async function (id) {
+    await apiFetch(`/api/tasks/${id}/done`, { method: 'POST' });
+    showToast('Task completed');
+    refresh();
+  };
+
+  // Incident form
+  document.getElementById('incidentForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    await apiFetch('/api/incidents', {
+      method: 'POST',
+      body: JSON.stringify({
+        zone_id:     parseInt(document.getElementById('incZone').value),
+        type:        document.getElementById('incType').value,
+        severity:    document.getElementById('incSeverity').value,
+        description: document.getElementById('incDesc').value,
+        reported_by: document.getElementById('incReporter').value,
+      }),
+    });
+    showToast('Incident reported');
+    this.reset();
+    refresh();
+  });
+
+  // Task form
+  document.getElementById('taskForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    await apiFetch('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        staff_name: document.getElementById('taskStaff').value,
+        zone_id:    parseInt(document.getElementById('taskZone').value),
+        task:       document.getElementById('taskDesc').value,
+      }),
+    });
+    showToast('Task assigned');
+    this.reset();
+    refresh();
+  });
+
+  refresh();
+  setInterval(refresh, 8000);
+})();
+</script>
+{% endblock %}

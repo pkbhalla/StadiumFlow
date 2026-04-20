@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+
+{% block title %}StadiumFlow — Staff Panel{% endblock %}
+
+{% block head %}
+<style>
+  .staff-grid {
+    display: grid; gap: 1.25rem;
+    grid-template-columns: 1fr;
+  }
+  @media (min-width: 768px) {
+    .staff-grid { grid-template-columns: 1fr 1fr; }
+  }
+  .filter-bar {
+    display: flex; gap: .65rem; align-items: center;
+    margin-bottom: 1rem; flex-wrap: wrap;
+  }
+  .filter-bar input {
+    flex: 1; min-width: 200px;
+  }
+  .task-count {
+    font-size: .82rem; color: var(--text-dim);
+    margin-bottom: .5rem;
+  }
+  .empty-state {
+    text-align: center; padding: 2rem 1rem;
+    color: var(--text-dim);
+  }
+  .empty-state .emoji { font-size: 2.5rem; margin-bottom: .5rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>👷 Field Staff Panel</h1>
+  <p>View your assigned tasks and report incidents from the field</p>
+</div>
+
+<div class="staff-grid">
+  <!-- Tasks Section -->
+  <div class="card">
+    <div class="section-title">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+      My Tasks
+    </div>
+
+    <div class="filter-bar">
+      <input class="form-input" type="text" id="staffFilter" placeholder="Enter your name to filter tasks…" />
+      <button class="btn btn-primary btn-sm" id="filterBtn">Filter</button>
+      <button class="btn btn-outline btn-sm" id="clearBtn">Show All</button>
+    </div>
+
+    <div class="task-count" id="taskCount"></div>
+    <div id="staffTasksFeed">
+      <p class="text-dim text-sm">Loading…</p>
+    </div>
+  </div>
+
+  <!-- Report Incident -->
+  <div class="card">
+    <div class="section-title">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      Report Incident
+    </div>
+    <p class="text-dim text-sm mb-2">Spotted something on the field? Report it directly to the Ops team.</p>
+
+    <form id="staffIncForm">
+      <div class="form-group">
+        <label class="form-label">Your Name</label>
+        <input class="form-input" id="staffName" placeholder="e.g. Raj K." required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Zone</label>
+        <select class="form-select" id="staffZone" required></select>
+      </div>
+      <div class="grid-2 grid" style="gap:.65rem;">
+        <div class="form-group">
+          <label class="form-label">Type</label>
+          <select class="form-select" id="staffIncType" required>
+            <option value="overcrowding">Overcrowding</option>
+            <option value="medical">Medical</option>
+            <option value="security">Security</option>
+            <option value="equipment">Equipment</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Severity</label>
+          <select class="form-select" id="staffIncSev" required>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description</label>
+        <textarea class="form-textarea" id="staffIncDesc" required placeholder="What did you observe?"></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%">🚨 Submit Report</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  let filterName = '';
+  let allTasks = [];
+
+  /* ================================================================ */
+  /* FILTER                                                           */
+  /* ================================================================ */
+  document.getElementById('filterBtn').addEventListener('click', () => {
+    filterName = document.getElementById('staffFilter').value.trim().toLowerCase();
+    renderTasks();
+  });
+  document.getElementById('clearBtn').addEventListener('click', () => {
+    filterName = '';
+    document.getElementById('staffFilter').value = '';
+    renderTasks();
+  });
+  document.getElementById('staffFilter').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('filterBtn').click();
+    }
+  });
+
+  /* ================================================================ */
+  /* RENDER TASKS                                                     */
+  /* ================================================================ */
+  function renderTasks() {
+    const feed = document.getElementById('staffTasksFeed');
+    const countEl = document.getElementById('taskCount');
+    let visible = allTasks;
+
+    if (filterName) {
+      visible = allTasks.filter(t => t.staff_name.toLowerCase().includes(filterName));
+    }
+
+    countEl.textContent = `Showing ${visible.length} of ${allTasks.length} pending tasks`;
+
+    if (visible.length === 0) {
+      feed.innerHTML = `
+        <div class="empty-state">
+          <div class="emoji">🎉</div>
+          <p>${filterName ? 'No tasks found for "' + filterName + '"' : 'No pending tasks right now'}</p>
+        </div>`;
+      return;
+    }
+
+    feed.innerHTML = visible.map(t => `
+      <div class="feed-item flex-between">
+        <div>
+          <div class="fw-600">${t.task}</div>
+          <div class="feed-meta">
+            <span>📍 ${t.zone_name}</span>
+            <span>👤 ${t.staff_name}</span>
+          </div>
+        </div>
+        <button class="btn btn-sm btn-success" onclick="markDone(${t.id})">✔️ Done</button>
+      </div>
+    `).join('');
+  }
+
+  /* ================================================================ */
+  /* DATA                                                             */
+  /* ================================================================ */
+  async function refresh() {
+    try {
+      const [tasks, zones] = await Promise.all([
+        apiFetch('/api/tasks'),
+        apiFetch('/api/zones'),
+      ]);
+      allTasks = tasks;
+      renderTasks();
+
+      // Populate zone select
+      const sel = document.getElementById('staffZone');
+      if (sel.options.length !== zones.length) {
+        sel.innerHTML = zones.map(z => `<option value="${z.id}">${z.name}</option>`).join('');
+      }
+    } catch (e) {}
+  }
+
+  window.markDone = async function (id) {
+    await apiFetch(`/api/tasks/${id}/done`, { method: 'POST' });
+    showToast('Task completed');
+    refresh();
+  };
+
+  // Incident form
+  document.getElementById('staffIncForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    await apiFetch('/api/incidents', {
+      method: 'POST',
+      body: JSON.stringify({
+        zone_id:     parseInt(document.getElementById('staffZone').value),
+        type:        document.getElementById('staffIncType').value,
+        severity:    document.getElementById('staffIncSev').value,
+        description: document.getElementById('staffIncDesc').value,
+        reported_by: document.getElementById('staffName').value,
+      }),
+    });
+    showToast('Incident reported — Ops team notified');
+    this.reset();
+  });
+
+  refresh();
+  setInterval(refresh, 8000);
+})();
+</script>
+{% endblock %}

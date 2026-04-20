@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+
+{% block title %}StadiumFlow — Fan Guide{% endblock %}
+
+{% block head %}
+<style>
+  .fan-grid {
+    display: grid;
+    gap: 1.25rem;
+    grid-template-columns: 1fr;
+  }
+  @media (min-width: 768px) {
+    .fan-grid { grid-template-columns: 1fr 1fr; }
+    .fan-grid .span-full { grid-column: 1 / -1; }
+  }
+  .zone-row td:first-child { font-weight: 600; }
+  .wait-chip {
+    display: inline-flex; align-items: center; gap: .3rem;
+    font-weight: 600; font-size: .85rem;
+  }
+  .wait-chip svg { width: 14px; height: 14px; }
+  .occ-label {
+    font-size: .75rem; color: var(--text-dim); margin-top: .25rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>🎫 Live Fan Guide</h1>
+  <p>Real-time entry gate recommendations &amp; venue status — Wankhede Stadium</p>
+</div>
+
+<!-- Recommended Gate Banner -->
+<div class="recommend-banner" id="recommendBanner">
+  <div class="icon-wrap">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 6.91-1.01z"/></svg>
+  </div>
+  <div>
+    <div class="label">Recommended Entry Gate</div>
+    <div class="value" id="recGateName">Loading…</div>
+    <div class="text-sm text-dim" id="recGateDetail"></div>
+  </div>
+</div>
+
+<div class="fan-grid">
+  <!-- Map -->
+  <div class="card span-full" style="padding:.65rem;">
+    <div id="map"></div>
+  </div>
+
+  <!-- Wait Times Table -->
+  <div class="card">
+    <div class="section-title">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      Live Wait Times
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Zone</th><th>Wait</th><th>Occupancy</th><th>Status</th></tr>
+        </thead>
+        <tbody id="zoneTableBody">
+          <tr><td colspan="4" class="text-dim text-sm" style="text-align:center">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Active Alerts -->
+  <div class="card">
+    <div class="section-title">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      Active Alerts
+    </div>
+    <div id="alertsFeed">
+      <p class="text-dim text-sm">Loading…</p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  /* ================================================================== */
+  /* MAP SETUP                                                          */
+  /* ================================================================== */
+  const map = L.map('map', { zoomControl: true }).setView([18.9388, 72.8255], 17);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+  }).addTo(map);
+
+  // Positions for each zone (approximate Wankhede surroundings)
+  const ZONE_POS = {
+    'Gate 1':          [18.93920, 72.82480],
+    'Gate 2':          [18.93850, 72.82610],
+    'Gate 3':          [18.93790, 72.82490],
+    'Gate 4':          [18.93870, 72.82380],
+    'Food Court A':    [18.93910, 72.82560],
+    'Food Court B':    [18.93810, 72.82400],
+    'Restrooms North': [18.93950, 72.82530],
+    'Stand A Lower':   [18.93880, 72.82510],
+  };
+
+  const markers = {};
+
+  function markerColor(status) {
+    return status === 'red' ? '#ef4444' : status === 'amber' ? '#f59e0b' : '#22c55e';
+  }
+
+  function circleIcon(color) {
+    return L.divIcon({
+      className: '',
+      html: `<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="9" fill="${color}" stroke="#0f1117" stroke-width="2.5"/></svg>`,
+      iconSize: [22, 22],
+      iconAnchor: [11, 11],
+      popupAnchor: [0, -14],
+    });
+  }
+
+  /* ================================================================== */
+  /* DATA FETCH                                                         */
+  /* ================================================================== */
+  async function refresh() {
+    try {
+      const [zones, rec, incidents] = await Promise.all([
+        apiFetch('/api/zones'),
+        apiFetch('/api/recommend'),
+        apiFetch('/api/incidents'),
+      ]);
+
+      // --- Recommended gate ---
+      if (rec && rec.name) {
+        document.getElementById('recGateName').textContent = rec.name;
+        document.getElementById('recGateDetail').textContent =
+          `${rec.current_count} / ${rec.capacity} · ~${rec.wait_min} min wait`;
+      }
+
+      // --- Zone table ---
+      const tbody = document.getElementById('zoneTableBody');
+      tbody.innerHTML = zones.map(z => {
+        const pct = Math.round((z.current_count / z.capacity) * 100);
+        const barColor = z.status === 'red' ? 'var(--red)' : z.status === 'amber' ? 'var(--amber)' : 'var(--green)';
+        return `
+          <tr class="zone-row">
+            <td>${z.name}</td>
+            <td>
+              <span class="wait-chip">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                ${z.wait_min} min
+              </span>
+            </td>
+            <td>
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:${barColor}"></div></div>
+              <div class="occ-label">${z.current_count} / ${z.capacity} (${pct}%)</div>
+            </td>
+            <td><span class="badge badge-${z.status}">${z.status}</span></td>
+          </tr>`;
+      }).join('');
+
+      // --- Map markers ---
+      zones.forEach(z => {
+        const pos = ZONE_POS[z.name];
+        if (!pos) return;
+        const color = markerColor(z.status);
+        const popupHtml = `<strong>${z.name}</strong><br>${z.current_count}/${z.capacity} · ${z.wait_min} min wait<br><span class="badge badge-${z.status}" style="margin-top:4px">${z.status}</span>`;
+        if (markers[z.name]) {
+          markers[z.name].setIcon(circleIcon(color));
+          markers[z.name].setPopupContent(popupHtml);
+        } else {
+          markers[z.name] = L.marker(pos, { icon: circleIcon(color) })
+            .addTo(map)
+            .bindPopup(popupHtml);
+        }
+      });
+
+      // --- Alerts (high severity) ---
+      const highAlerts = incidents.filter(i => i.severity === 'high');
+      const alertsFeed = document.getElementById('alertsFeed');
+      if (highAlerts.length === 0) {
+        alertsFeed.innerHTML = '<p class="text-dim text-sm">No high-severity alerts right now 🎉</p>';
+      } else {
+        alertsFeed.innerHTML = highAlerts.map(a => `
+          <div class="alert-card">
+            <svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <div>
+              <div class="fw-600">${a.description}</div>
+              <div class="feed-meta">
+                <span>📍 ${a.zone_name}</span>
+                <span>🏷️ ${a.type}</span>
+                <span>👤 ${a.reported_by}</span>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+    } catch (e) { /* toast already shown */ }
+  }
+
+  refresh();
+  setInterval(refresh, 8000);
+
+  // Fix Leaflet sizing in hidden/lazy containers
+  setTimeout(() => map.invalidateSize(), 400);
+})();
+</script>
+{% endblock %}
